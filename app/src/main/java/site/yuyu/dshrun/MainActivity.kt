@@ -26,6 +26,12 @@ import site.yuyu.dshrun.databinding.ActivityMainBinding
 
 private const val REQ_FILE = 1001
 
+/** 页面过渡动画时长：150~250ms 之间手感最好，长了显慢 */
+private const val FADE_MS = 180L
+
+/** 淡出后最迟多久强制淡回，防止加载被取消时页面卡在半透明 */
+private const val FADE_RESTORE_MS = 800L
+
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
@@ -158,12 +164,23 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 binding.offline.visibility = View.GONE
+                // 页面切换过渡：内容淡出到 0.35 再淡回，让人感到「在换页」而不是硬跳。
+                // 首屏那次不加：闪屏刚撤就淡入淡出会显得更慢。
+                if (WebHolder.isLoaded) {
+                    fadeContent(to = 0.35f)
+                    // 保险：加载被取消时 onPageFinished 不一定来，800ms 后强制淡回，
+                    // 否则页面会一直卡在半透明状态。
+                    binding.webSlot.postDelayed(fadeRestore, FADE_RESTORE_MS)
+                }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 binding.offline.visibility = View.GONE
+                hideOfflineBar()
                 WebHolder.markLoaded()
                 keepSplash = false
+                binding.webSlot.removeCallbacks(fadeRestore)
+                fadeContent(to = 1f)
                 view?.let { Prefs.setLastUrl(this@MainActivity, it.url ?: "") }
                 // 折叠屏展开/收起后补一次沉浸
                 applyInsets()
@@ -190,10 +207,17 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?,
                 error: WebResourceError?
             ) {
-                // 只在主文档失败时显示离线页，子资源失败不打扰
+                // 只在主文档失败时处理，子资源失败不打扰
                 if (request?.isForMainFrame != true) return
                 keepSplash = false
-                showOffline()
+                fadeContent(to = 1f)
+                // 有旧内容 → 只压一条提示条，让用户还能滚动看缓存；
+                // 真的空白（首次打开就断网）→ 才整页覆盖
+                if (hasRenderableContent()) {
+                    showOfflineBar()
+                } else {
+                    showOffline()
+                }
             }
         }
 
@@ -233,7 +257,52 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    /** 断开网络时的友好页：先尝试重试，再不行给说明 */
+    /**
+     * 页面上是否还有能看的东西。
+     *
+     * 判断依据：WebView 里已经渲染过内容（isLoaded）且当前 URL 不是空白页。
+     * 这是「断网时还能看上次内容」的前提——有内容就只提示，不整页覆盖。
+     */
+    private fun hasRenderableContent(): Boolean {
+        if (!WebHolder.isLoaded) return false
+        val u = web.url ?: return false
+        return !u.startsWith("about:") && u != "data:text/html,"
+    }
+
+    /** 页面内容整体淡入淡出，给换页一点过渡感 */
+    private fun fadeContent(to: Float) {
+        binding.webSlot.animate()
+            .alpha(to)
+            .setDuration(FADE_MS)
+            .start()
+    }
+
+    /** 兜底：加载被取消时把透明度拉回 1.0，避免页面停在半透明 */
+    private val fadeRestore = Runnable {
+        binding.webSlot.animate().cancel()
+        binding.webSlot.alpha = 1f
+    }
+
+    /** 顶部离线提示条：不遮挡内容，可继续滚动看缓存 */
+    private fun showOfflineBar() {
+        binding.offlineBar.visibility = View.VISIBLE
+        binding.offlineBar.alpha = 0f
+        binding.offlineBar.animate().alpha(1f).setDuration(FADE_MS).start()
+        binding.offlineBarRetry.setOnClickListener {
+            hideOfflineBar()
+            web.loadUrl(Prefs.lastUrl(this))
+        }
+    }
+
+    private fun hideOfflineBar() {
+        if (binding.offlineBar.visibility == View.VISIBLE) {
+            binding.offlineBar.animate().alpha(0f).setDuration(FADE_MS)
+                .withEndAction { binding.offlineBar.visibility = View.GONE }
+                .start()
+        }
+    }
+
+    /** 整页离线页：只在确实没有内容可显示时用 */
     private fun showOffline() {
         binding.offline.visibility = View.VISIBLE
         binding.offlineRetry.setOnClickListener {

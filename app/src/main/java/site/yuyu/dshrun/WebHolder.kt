@@ -46,7 +46,9 @@ object WebHolder {
             javaScriptEnabled = true
             domStorageEnabled = true
             databaseEnabled = true
-            // 第二次打开走缓存，断网时也能把外壳渲染出来
+            // 断网优先用缓存：离线时能把上次渲染过的外壳与资源拉出来。
+            // 注意这只影响「用不用过期缓存」，能不能拿到内容仍取决于服务端
+            // 返回的 Cache-Control——dsh 上游对 JS 返回 no-cache，见 README 说明。
             cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
             loadsImagesAutomatically = true
             mediaPlaybackRequiresUserGesture = false

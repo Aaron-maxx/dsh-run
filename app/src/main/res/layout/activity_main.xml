@@ -11,6 +11,47 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!--
+      离线提示条：不遮挡 WebView，只在顶部压一条，让用户还能滚动看上次的内容。
+      这是「断网仍能看旧内容」的主路径——整页覆盖会让缓存内容完全看不见。
+    -->
+    <LinearLayout
+        android:id="@+id/offlineBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="?attr/colorSurface"
+        android:elevation="4dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="16dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="10dp"
+        android:visibility="gone">
+
+        <TextView
+            android:id="@+id/offlineBarText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:maxLines="2"
+            android:text="@string/offline_bar_text"
+            android:textColor="?android:attr/textColorPrimary"
+            android:textSize="13sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/offlineBarRetry"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
+            android:text="@string/offline_retry"
+            android:textSize="13sp" />
+    </LinearLayout>
+
+    <!-- 整页离线页：只在「确实没有任何内容可显示」时用（首次打开就断网） -->
     <LinearLayout
         android:id="@+id/offline"
         android:layout_width="match_parent"

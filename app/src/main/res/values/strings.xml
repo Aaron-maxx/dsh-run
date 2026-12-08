@@ -4,4 +4,5 @@
     <string name="offline_title">连不上</string>
     <string name="offline_body">检查一下网络，或者服务器是不是没开。\n点下面按钮再试一次。</string>
     <string name="offline_retry">重试</string>
+    <string name="offline_bar_text">当前离线，显示的是上次的内容</string>
 </resources>

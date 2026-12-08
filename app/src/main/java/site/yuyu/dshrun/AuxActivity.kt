@@ -78,7 +78,17 @@ class AuxActivity : AppCompatActivity() {
             } else {
                 web.loadUrl(url)
             }
+            // 进场动画：只在首次创建时播，配置变更重建不重播
+            @Suppress("DEPRECATION")
+            overridePendingTransition(R.anim.aux_in, R.anim.hold)
         }
+    }
+
+    override fun finish() {
+        super.finish()
+        // 退场动画：与进场配套，主界面在下面淡入回来
+        @Suppress("DEPRECATION")
+        overridePendingTransition(R.anim.hold, R.anim.aux_out)
     }
 
     @SuppressLint("SetJavaScriptEnabled")

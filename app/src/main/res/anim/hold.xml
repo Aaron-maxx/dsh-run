@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 空动画：让被盖住的一层保持静止，只让上层动，避免两层同时位移显得晃 -->
+<alpha
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    android:duration="220"
+    android:fromAlpha="1.0"
+    android:toAlpha="1.0" />
