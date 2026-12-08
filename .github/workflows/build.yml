@@ -23,34 +23,44 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      # 固定签名：把仓库 Secret 里的 keystore 还原成文件。
-      # 没有配置 Secret 时跳过，回落到 debug 签名（构建不会因此失败）。
+      # 固定签名。只需一个 Secret：KEYSTORE_PACK，格式为 base64(p12)#密码#别名。
+      # 未配置时跳过，回落到 debug 签名（构建不会失败，但安装需先卸载旧版）。
       - name: Restore signing keystore
         id: ks
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_PACK: ${{ secrets.KEYSTORE_PACK }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::未配置 KEYSTORE_BASE64，本次用 debug 签名，安装时需要先卸载旧版"
+          if [ -z "$KEYSTORE_PACK" ]; then
+            echo "::warning::未配置 KEYSTORE_PACK，本次用 debug 签名，安装时需要先卸载旧版"
             echo "have_ks=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          B64=$(printf '%s' "$KEYSTORE_PACK" | cut -d'#' -f1)
+          PASS=$(printf '%s' "$KEYSTORE_PACK" | cut -d'#' -f2)
+          ALIAS=$(printf '%s' "$KEYSTORE_PACK" | cut -d'#' -f3)
+          if [ -z "$B64" ] || [ -z "$PASS" ] || [ -z "$ALIAS" ]; then
+            echo "::error::KEYSTORE_PACK 格式不对，应为 base64(p12)#密码#别名"
+            exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/ks"
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ks/dshrun.p12"
+          printf '%s' "$B64" | base64 -d > "$RUNNER_TEMP/ks/dshrun.p12"
           test -s "$RUNNER_TEMP/ks/dshrun.p12"
+          echo "::add-mask::$PASS"
+          # 用 keytool 先确认这把钥匙真能读，避免签出坏包
+          keytool -list -keystore "$RUNNER_TEMP/ks/dshrun.p12" -storetype PKCS12 \
+            -storepass "$PASS" -alias "$ALIAS" >/dev/null
+          echo "keystore 已还原并校验通过：$(stat -c%s "$RUNNER_TEMP/ks/dshrun.p12") 字节"
           echo "have_ks=true" >> "$GITHUB_OUTPUT"
-          echo "keystore 已还原：$(stat -c%s "$RUNNER_TEMP/ks/dshrun.p12") 字节"
+          echo "ks_pass=$PASS" >> "$GITHUB_OUTPUT"
+          echo "ks_alias=$ALIAS" >> "$GITHUB_OUTPUT"
 
       - name: Build release APK
         env:
           VERSION_NAME: 1.0.${{ github.run_number }}
           KEYSTORE_PATH: ${{ steps.ks.outputs.have_ks == 'true' && format('{0}/ks/dshrun.p12', runner.temp) || '' }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ steps.ks.outputs.ks_pass }}
+          KEY_ALIAS: ${{ steps.ks.outputs.ks_alias }}
+          KEY_PASSWORD: ${{ steps.ks.outputs.ks_pass }}
         run: |
           chmod +x gradlew || true
           gradle :app:assembleRelease --no-daemon
