@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_blue">#2E7FC1</color>
+    <color name="brand_deep">#17558F</color>
+    <color name="white">#FFFFFF</color>
+    <color name="surface_light">#F5F8FB</color>
+    <color name="surface_dark">#0E1520</color>
+</resources>

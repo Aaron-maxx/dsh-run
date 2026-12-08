@@ -1,0 +1,54 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build release APK
+        run: |
+          chmod +x gradlew || true
+          gradle :app:assembleRelease --no-daemon
+
+      - name: Rename APK
+        run: |
+          mkdir -p out
+          find app/build/outputs/apk -name "*.apk" -exec cp {} out/dsh-run.apk \;
+          ls -lh out/
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-run-apk
+          path: out/dsh-run.apk
+
+      - name: Create Release
+        if: github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: DSH Run v1.0.${{ github.run_number }}
+          body: |
+            小鲸鱼套壳客户端，专为 dsh 优化。
+            - 闪屏预加载、WebView 常驻、本地缓存
+            - 深色模式跟随系统
+            - 桌面长按快捷方式（问问 / dsh）
+            - 断网友好页
+          files: out/dsh-run.apk
+          draft: false
+          make_latest: true

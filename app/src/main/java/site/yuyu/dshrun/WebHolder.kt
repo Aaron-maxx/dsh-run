@@ -1,0 +1,69 @@
+package site.yuyu.dshrun
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.webkit.WebSettings
+import android.webkit.WebView
+
+/**
+ * WebView 的进程级单例。
+ *
+ * 这是「快」的核心：Activity 因旋转、折叠屏展开、切后台被销毁重建时，
+ * WebView 本身不销毁，页面状态与 JS 上下文原地保留，回到前台立刻可用，
+ * 不重新下载解析那 1.9 MB 前端。
+ *
+ * 代价：WebView 持有 Activity 的 Context 会泄漏 Activity，所以这里用
+ * applicationContext 创建，并显式关闭需要 Activity 的功能。
+ */
+object WebHolder {
+
+    var web: WebView? = null
+        private set
+
+    @Volatile
+    var isLoaded = false
+        private set
+
+    /** 首次加载完成前撤掉闪屏 */
+    @Volatile
+    var firstPaintDone = false
+        private set
+
+    fun ensure(context: Context): WebView {
+        web?.let { return it }
+        synchronized(this) {
+            web?.let { return it }
+            val w = WebView(context.applicationContext)
+            configure(w)
+            web = w
+            return w
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configure(w: WebView) {
+        with(w.settings) {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            databaseEnabled = true
+            // 第二次打开走缓存，断网时也能把外壳渲染出来
+            cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+            loadsImagesAutomatically = true
+            mediaPlaybackRequiresUserGesture = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            builtInZoomControls = false
+            displayZoomControls = false
+            // 允许混合内容，某些资源可能还是 http
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            userAgentString = userAgentString + " DshRun/1.0"
+        }
+        w.setBackgroundColor(0xFF0E3A5F.toInt())
+        w.isVerticalScrollBarEnabled = false
+        w.overScrollMode = WebView.OVER_SCROLL_NEVER
+    }
+
+    fun markLoaded() { isLoaded = true; firstPaintDone = true }
+
+    fun reset() { isLoaded = false; firstPaintDone = false }
+}

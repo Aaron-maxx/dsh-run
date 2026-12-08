@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DSH Run</string>
+    <string name="offline_title">连不上</string>
+    <string name="offline_body">检查一下网络，或者服务器是不是没开。\n点下面按钮再试一次。</string>
+    <string name="offline_retry">重试</string>
+</resources>
