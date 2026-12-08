@@ -11,8 +11,9 @@ android {
         applicationId = "site.yuyu.dshrun"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        // CI 注入 GITHUB_RUN_NUMBER 做 versionCode，保证每次构建都能覆盖安装
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toIntOrNull() ?: 1
+        versionName = System.getenv("VERSION_NAME") ?: "1.0.${versionCode}"
     }
 
     signingConfigs {
@@ -63,6 +64,5 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.webkit:webkit:1.12.1")
     implementation("androidx.core:core-splashscreen:1.0.1")
-    implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     implementation("com.google.android.material:material:1.12.0")
 }

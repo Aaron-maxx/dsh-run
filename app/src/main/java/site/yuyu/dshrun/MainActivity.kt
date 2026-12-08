@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.HttpAuthHandler
-import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -43,12 +42,10 @@ class MainActivity : AppCompatActivity() {
         attachWeb()
         applyInsets()
 
-        binding.swipe.setColorSchemeColors(0xFF2E7FC1.toInt())
-        binding.swipe.setOnRefreshListener { web.reload() }
-
+        // 返回键只做「后退」：能退就退，退不动就停在原地，不退出 App
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack()) web.goBack() else finish()
+                if (web.canGoBack()) web.goBack()
             }
         })
 
@@ -73,12 +70,10 @@ class MainActivity : AppCompatActivity() {
     private fun wireWeb() {
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                binding.swipe.isRefreshing = true
                 binding.offline.visibility = View.GONE
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
-                binding.swipe.isRefreshing = false
                 binding.offline.visibility = View.GONE
                 WebHolder.markLoaded()
                 keepSplash = false
@@ -110,17 +105,12 @@ class MainActivity : AppCompatActivity() {
             ) {
                 // 只在主文档失败时显示离线页，子资源失败不打扰
                 if (request?.isForMainFrame != true) return
-                binding.swipe.isRefreshing = false
                 keepSplash = false
                 showOffline()
             }
         }
 
-        web.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                binding.swipe.isRefreshing = newProgress in 1..99
-            }
-        }
+
     }
 
     /** basic auth 登录框：账号密码存起来，下次自动用 */

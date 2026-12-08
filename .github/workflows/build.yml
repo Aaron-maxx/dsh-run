@@ -24,6 +24,8 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Build release APK
+        env:
+          VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           chmod +x gradlew || true
           gradle :app:assembleRelease --no-daemon
