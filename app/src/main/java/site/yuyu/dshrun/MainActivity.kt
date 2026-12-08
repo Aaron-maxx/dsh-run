@@ -6,10 +6,15 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import android.webkit.HttpAuthHandler
+import android.webkit.JsResult
+import android.webkit.ValueCallback
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
@@ -19,11 +24,15 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import site.yuyu.dshrun.databinding.ActivityMainBinding
 
+private const val REQ_FILE = 1001
+
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var web: WebView
     private var keepSplash = true
+    /** 等待用户在文件选择器里挑完的回调；必须持有到 onActivityResult */
+    private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -68,6 +77,59 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun wireWeb() {
+        // WebChromeClient 必须设置：没有它，<input type=file> 点了没反应，
+        // 页面里的 confirm()/alert() 也不会弹，dsh 的「中止对话」按钮就点不动。
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                view: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                pendingFileCallback?.onReceiveValue(null)
+                pendingFileCallback = filePathCallback
+                val intent = fileChooserParams?.createIntent() ?: android.content.Intent(
+                    android.content.Intent.ACTION_GET_CONTENT
+                ).apply { type = "*/*" }
+                return try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(intent, REQ_FILE)
+                    true
+                } catch (e: ActivityNotFoundException) {
+                    pendingFileCallback = null
+                    false
+                }
+            }
+
+            override fun onJsConfirm(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: JsResult?
+            ) {
+                result ?: return
+                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message)
+                    .setPositiveButton("确定") { _, _ -> result.confirm() }
+                    .setNegativeButton("取消") { _, _ -> result.cancel() }
+                    .setOnCancelListener { result.cancel() }
+                    .show()
+            }
+
+            override fun onJsAlert(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                result: JsResult?
+            ) {
+                result ?: return
+                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message)
+                    .setPositiveButton("好") { _, _ -> result.confirm() }
+                    .setOnCancelListener { result.cancel() }
+                    .show()
+            }
+        }
+
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 binding.offline.visibility = View.GONE
@@ -173,6 +235,27 @@ class MainActivity : AppCompatActivity() {
             isAppearanceLightNavigationBars = !night
         }
         ViewCompat.requestApplyInsets(binding.root)
+    }
+
+    @Deprecated("startActivityForResult 的配套回调，WebView 文件选择器专用")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_FILE) {
+            val cb = pendingFileCallback
+            pendingFileCallback = null
+            if (cb == null) return
+            val uris: Array<Uri>? = when {
+                resultCode != RESULT_OK || data == null -> null
+                data.clipData != null -> {
+                    val clip = data.clipData!!
+                    Array(clip.itemCount) { clip.getItemAt(it).uri }
+                }
+                data.data != null -> arrayOf(data.data!!)
+                else -> null
+            }
+            cb.onReceiveValue(uris)
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onNewIntent(intent: Intent) {
