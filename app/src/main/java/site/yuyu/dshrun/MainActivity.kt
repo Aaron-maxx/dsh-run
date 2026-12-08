@@ -105,14 +105,15 @@ class MainActivity : AppCompatActivity() {
                 url: String?,
                 message: String?,
                 result: JsResult?
-            ) {
-                result ?: return
+            ): Boolean {
+                result ?: return false
                 androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
                     .setMessage(message)
                     .setPositiveButton("确定") { _, _ -> result.confirm() }
                     .setNegativeButton("取消") { _, _ -> result.cancel() }
                     .setOnCancelListener { result.cancel() }
                     .show()
+                return true
             }
 
             override fun onJsAlert(
@@ -120,13 +121,14 @@ class MainActivity : AppCompatActivity() {
                 url: String?,
                 message: String?,
                 result: JsResult?
-            ) {
-                result ?: return
+            ): Boolean {
+                result ?: return false
                 androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
                     .setMessage(message)
                     .setPositiveButton("好") { _, _ -> result.confirm() }
                     .setOnCancelListener { result.cancel() }
                     .show()
+                return true
             }
         }
 
