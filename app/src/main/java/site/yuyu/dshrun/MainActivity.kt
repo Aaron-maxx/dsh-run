@@ -39,6 +39,8 @@ class MainActivity : AppCompatActivity() {
     private var keepSplash = true
     /** 等待用户在文件选择器里挑完的回调；必须持有到 onActivityResult */
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
+    /** 本次进程内版本检测是否已做过，防止清缓存重载后再次触发形成循环 */
+    private var versionCheckDone = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -184,6 +186,8 @@ class MainActivity : AppCompatActivity() {
                 view?.let { Prefs.setLastUrl(this@MainActivity, it.url ?: "") }
                 // 折叠屏展开/收起后补一次沉浸
                 applyInsets()
+                // 页面加载完成后检查服务器版本，变了就清缓存重载
+                checkServerVersion(view)
             }
 
             override fun onReceivedHttpAuthRequest(
@@ -222,6 +226,71 @@ class MainActivity : AppCompatActivity() {
         }
 
 
+    }
+
+    /**
+     * 检查服务器版本，变了就清 WebView 的 HTTP 缓存并重载。
+     *
+     * 为什么需要：App 用 LOAD_CACHE_ELSE_NETWORK，HTML 本身不带缓存头，
+     * 但 /dsh/assets/ 现在带了 immutable 长缓存。dsh 升级后旧 HTML 指向的
+     * 旧 hash 资源在服务器上已删除，就会白屏。
+     *
+     * 版本号从页面里取（dsh 会在 HTML 内联 __DSH_BOOT__ 之类的地方带 "version"），
+     * 拿不到就静默跳过——断网、页面结构变化都不该阻塞启动。
+     *
+     * 只清 HTTP 缓存，**不清** cookie、localStorage、basic auth 凭据。
+     */
+    private fun checkServerVersion(view: WebView?) {
+        if (view == null) return
+        // 重载后 onPageFinished 会再来一次，防重入避免死循环
+        if (versionCheckDone) return
+        versionCheckDone = true
+
+        val js = """
+            (function(){
+              try {
+                var m = document.documentElement.innerHTML.match(/"version"\s*:\s*"([^"]+)"/);
+                if (m) return m[1];
+                if (window.__DSH_BOOT__ && window.__DSH_BOOT__.version) return String(window.__DSH_BOOT__.version);
+                return "";
+              } catch (e) { return ""; }
+            })()
+        """.trimIndent()
+
+        view.evaluateJavascript(js) { raw ->
+            val v = raw?.trim()?.trim('"')?.takeIf { it.isNotBlank() && it != "null" }
+            if (v.isNullOrBlank()) {
+                // 拿不到版本（断网、页面结构变化）：静默跳过，下次启动再试
+                versionCheckDone = false
+                return@evaluateJavascript
+            }
+            val ctx = this@MainActivity
+            val saved = Prefs.serverVersion(ctx)
+            when {
+                // 首次安装：只记下，不清缓存
+                saved == null -> Prefs.setServerVersion(ctx, v)
+                // 版本变了：清 HTTP 缓存后重载一次
+                saved != v -> {
+                    Prefs.setServerVersion(ctx, v)
+                    clearHttpCacheAndReload()
+                }
+                // 没变：什么都不做
+            }
+        }
+    }
+
+    /**
+     * 只清 HTTP 缓存，保留登录状态。
+     *
+     * 清：WebView 的 HTTP 缓存（资源文件）
+     * 不清：CookieManager（basic auth 的会话）、WebStorage（localStorage/sessionStorage）、
+     *      Prefs 里的 basic auth 账号密码 —— 否则每次升级都要重新输密码。
+     */
+    private fun clearHttpCacheAndReload() {
+        runCatching { web.clearCache(true) }
+        // 重载：此时缓存已空，会重新拉取当前版本的资源
+        val target = Prefs.lastUrl(this)
+        web.loadUrl(target)
     }
 
     /** basic auth 登录框：账号密码存起来，下次自动用 */

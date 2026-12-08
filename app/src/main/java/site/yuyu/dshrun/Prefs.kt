@@ -34,6 +34,17 @@ object Prefs {
         }.getOrDefault("https://deepseek-harness-yuyu.site")
         return "$origin/ask"
     }
+
+    // ── 服务器版本号 ────────────────────────────────────────
+    // 用来判断 dsh/ds-bot 升级后是否需要清 WebView 缓存。
+    // 只存版本字符串，不涉及任何凭据。
+
+    fun serverVersion(ctx: Context): String? =
+        sp(ctx).getString("server_version", null)
+
+    fun setServerVersion(ctx: Context, v: String) {
+        sp(ctx).edit().putString("server_version", v).apply()
+    }
     // ── basic auth 凭据 ─────────────────────────────────────
     // 只存在应用私有目录，配合 allowBackup=false 不随备份外流。
     // 站点是自用服务，明文存可接受；要更稳可以接 AndroidKeyStore 加密。
