@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.HttpAuthHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -86,6 +87,22 @@ class MainActivity : AppCompatActivity() {
                 applyInsets()
             }
 
+            override fun onReceivedHttpAuthRequest(
+                view: WebView?,
+                handler: HttpAuthHandler?,
+                host: String?,
+                realm: String?
+            ) {
+                handler ?: return
+                // nginx basic auth：先试已保存的凭据，没有就问用户
+                val saved = Prefs.credentials(this@MainActivity)
+                if (saved != null) {
+                    handler.proceed(saved.first, saved.second)
+                } else {
+                    showLoginDialog(handler)
+                }
+            }
+
             override fun onReceivedError(
                 view: WebView?,
                 request: WebResourceRequest?,
@@ -104,6 +121,39 @@ class MainActivity : AppCompatActivity() {
                 binding.swipe.isRefreshing = newProgress in 1..99
             }
         }
+    }
+
+    /** basic auth 登录框：账号密码存起来，下次自动用 */
+    private fun showLoginDialog(handler: HttpAuthHandler) {
+        val layout = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(48, 24, 48, 0)
+        }
+        val user = android.widget.EditText(this).apply {
+            hint = "用户名"; setSingleLine()
+            setText(Prefs.credentials(this@MainActivity)?.first ?: "")
+        }
+        val pass = android.widget.EditText(this).apply {
+            hint = "密码"; setSingleLine()
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+        }
+        layout.addView(user)
+        layout.addView(pass)
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("需要登录")
+            .setMessage("dsh 站点的访问密码")
+            .setView(layout)
+            .setCancelable(false)
+            .setPositiveButton("登录") { _, _ ->
+                val u = user.text.toString()
+                val p = pass.text.toString()
+                Prefs.setCredentials(this, u, p)
+                handler.proceed(u, p)
+            }
+            .setNegativeButton("取消") { _, _ -> handler.cancel() }
+            .show()
     }
 
     /** 断开网络时的友好页：先尝试重试，再不行给说明 */

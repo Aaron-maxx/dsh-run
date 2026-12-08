@@ -34,4 +34,21 @@ object Prefs {
         }.getOrDefault("https://deepseek-harness-yuyu.site")
         return "$origin/ask"
     }
+    // ── basic auth 凭据 ─────────────────────────────────────
+    // 只存在应用私有目录，配合 allowBackup=false 不随备份外流。
+    // 站点是自用服务，明文存可接受；要更稳可以接 AndroidKeyStore 加密。
+
+    fun credentials(ctx: Context): Pair<String, String>? {
+        val u = sp(ctx).getString("auth_user", null) ?: return null
+        val p = sp(ctx).getString("auth_pass", null) ?: return null
+        return u to p
+    }
+
+    fun setCredentials(ctx: Context, user: String, pass: String) {
+        sp(ctx).edit().putString("auth_user", user).putString("auth_pass", pass).apply()
+    }
+
+    fun clearCredentials(ctx: Context) {
+        sp(ctx).edit().remove("auth_user").remove("auth_pass").apply()
+    }
 }
