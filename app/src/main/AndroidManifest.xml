@@ -41,5 +41,16 @@
                 <data android:scheme="https" android:host="deepseek-harness-yuyu.site" />
             </intent-filter>
         </activity>
+
+        <!-- 会话搜索 / 问一句 的独立窗口。主 WebView 不动，返回时原地保留。 -->
+        <!-- 必须显式指定 theme：application 用的是 Splash 主题，本 Activity 不调
+             installSplashScreen()，继承下去会卡在闪屏主题上。 -->
+        <activity
+            android:name=".AuxActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.DshRun"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>
