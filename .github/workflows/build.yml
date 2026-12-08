@@ -23,12 +23,45 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # 固定签名：把仓库 Secret 里的 keystore 还原成文件。
+      # 没有配置 Secret 时跳过，回落到 debug 签名（构建不会因此失败）。
+      - name: Restore signing keystore
+        id: ks
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::未配置 KEYSTORE_BASE64，本次用 debug 签名，安装时需要先卸载旧版"
+            echo "have_ks=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/ks"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/ks/dshrun.p12"
+          test -s "$RUNNER_TEMP/ks/dshrun.p12"
+          echo "have_ks=true" >> "$GITHUB_OUTPUT"
+          echo "keystore 已还原：$(stat -c%s "$RUNNER_TEMP/ks/dshrun.p12") 字节"
+
       - name: Build release APK
         env:
           VERSION_NAME: 1.0.${{ github.run_number }}
+          KEYSTORE_PATH: ${{ steps.ks.outputs.have_ks == 'true' && format('{0}/ks/dshrun.p12', runner.temp) || '' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew || true
           gradle :app:assembleRelease --no-daemon
+
+      # 打印实际签名指纹，便于确认每次都是同一把钥匙
+      - name: Verify signature
+        run: |
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -1)
+          echo "APK: $APK"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --print-certs "$APK" | grep -i "SHA-256 digest" || true
 
       - name: Rename APK
         run: |
@@ -54,6 +87,7 @@ jobs:
             - 深色模式跟随系统
             - 桌面长按快捷方式（问问 / dsh）
             - 断网友好页
+            - 附件上传、JS 确认框（中止对话）
           files: out/dsh-run.apk
           draft: false
           make_latest: true

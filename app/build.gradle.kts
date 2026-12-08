@@ -16,12 +16,16 @@ android {
         versionName = System.getenv("VERSION_NAME") ?: "1.0.${versionCode}"
     }
 
+    // CI 注入的 keystore 路径；必须是「非空且文件真的存在」才算数。
+    // 注意不能只判 null：env 设成空串时 file("") 会解析成项目目录（存在），会误判成有签名材料。
+    val ksPath: String? = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val hasKeystore: Boolean = ksPath != null && file(ksPath).isFile
+
     signingConfigs {
-        create("release") {
-            // CI 注入；本地无签名材料时回落到 debug 签名
-            val ksPath = System.getenv("KEYSTORE_PATH")
-            if (ksPath != null && file(ksPath).exists()) {
-                storeFile = file(ksPath)
+        if (hasKeystore) {
+            create("release") {
+                storeFile = file(ksPath!!)
+                storeType = "PKCS12"
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
@@ -32,8 +36,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            val ksPath = System.getenv("KEYSTORE_PATH")
-            signingConfig = if (ksPath != null && file(ksPath).exists()) {
+            signingConfig = if (hasKeystore) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")
