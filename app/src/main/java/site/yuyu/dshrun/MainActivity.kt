@@ -214,12 +214,25 @@ class MainActivity : AppCompatActivity() {
                 // 只拦主框架导航：子 iframe 里出现 /search 不该把整个窗口顶走
                 if (request?.isForMainFrame != true) return false
                 val target = request.url?.toString()
-                if (!AuxActivity.handles(target)) return false
-                startActivity(
-                    Intent(this@MainActivity, AuxActivity::class.java)
-                        .putExtra(AuxActivity.EXTRA_URL, target)
-                )
-                return true
+
+                // ① /search、/ask → 独立小窗。这一段是原有行为，一字未改。
+                if (AuxActivity.handles(target)) {
+                    startActivity(
+                        Intent(this@MainActivity, AuxActivity::class.java)
+                            .putExtra(AuxActivity.EXTRA_URL, target)
+                    )
+                    return true
+                }
+
+                // ② 自己的域名 → 原地导航（返回 false 让 WebView 自己加载）
+                if (UrlRouter.isOwnUrl(target)) return false
+
+                // ③ 其他 http/https 以及 mailto:/tel: 等 → 交给系统。
+                //    2026-12-11 加：此前这里直接 return false，外部链接会在
+                //    WebView 里原地导航，把 dsh 前端卸载掉，返回时重新下载解析。
+                //    openExternal 内部 try/catch，没有应用能处理时返回 false，
+                //    此时仍留在 WebView 里，不会「点了没反应」也不会崩。
+                return UrlRouter.openExternal(this@MainActivity, target)
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {

@@ -191,6 +191,25 @@ class AuxActivity : AppCompatActivity() {
         }
 
         web.webViewClient = object : WebViewClient() {
+            /**
+             * 独立窗口里的外部链接也交给系统浏览器。
+             *
+             * 2026-12-11 加：此前 AuxActivity 完全没有重写这个方法，
+             * 所以在 /search 或 /ask 窗口里点外部链接会原地覆盖掉搜索页，
+             * 返回时又得重新加载。
+             *
+             * 这里不再判 /search 与 /ask：已经在独立窗口里了，再开一个没有意义。
+             */
+            override fun shouldOverrideUrlLoading(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): Boolean {
+                if (request?.isForMainFrame != true) return false
+                val target = request.url?.toString()
+                if (UrlRouter.isOwnUrl(target)) return false
+                return UrlRouter.openExternal(this@AuxActivity, target)
+            }
+
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {}
 
             override fun onPageFinished(view: WebView?, url: String?) {}
