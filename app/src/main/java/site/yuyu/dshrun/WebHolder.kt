@@ -63,6 +63,9 @@ object WebHolder {
         w.setBackgroundColor(0xFF0E3A5F.toInt())
         w.isVerticalScrollBarEnabled = false
         w.overScrollMode = WebView.OVER_SCROLL_NEVER
+        // 2026-12-11：此前没有 DownloadListener，页面里所有下载被 WebView 静默忽略。
+        // 只追加这一行挂载，上面 11 项配置一项未动。
+        DownloadBridge.attach(w)
     }
 
     fun markLoaded() { isLoaded = true; firstPaintDone = true }

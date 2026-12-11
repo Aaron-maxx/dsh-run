@@ -107,6 +107,9 @@ class AuxActivity : AppCompatActivity() {
         }
         web.setBackgroundColor(0xFFFFFFFF.toInt())
         web.isVerticalScrollBarEnabled = false
+        // 2026-12-11：独立窗口同样挂下载桥，否则 /search、/ask 里的下载仍是死路。
+        // 只追加这一行，上面的 WebSettings 一项未动。
+        DownloadBridge.attach(web)
 
         // onJsAlert / onJsConfirm 必须返回 Boolean（写成 Unit 会编译报错）
         web.webChromeClient = object : WebChromeClient() {
