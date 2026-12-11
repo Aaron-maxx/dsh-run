@@ -387,7 +387,8 @@ object DownloadBridge {
         return sb.append("'").toString()
     }
 
-    private fun toast(ctx: Context, msg: String) {
+    /** 统一 Toast。对包内其他桥（MediaPermissionBridge）也开放，避免各写一套。 */
+    internal fun toast(ctx: Context, msg: String) {
         main.post { runCatching { Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show() } }
     }
 }

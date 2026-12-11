@@ -65,3 +65,47 @@
 5. 再点一次同一附件：应保存为 `xxx(1).ext`，不报错
 6. 导出类按钮（如导出对话、导出表格）：应走 blob 路径，同样有 Toast 且文件落地
 7. 回归：附件上传、confirm/alert 弹窗、页面导航、侧边栏 —— 应全部不变
+
+## 2026-12-11 补齐 WebView 缺失能力
+
+主人 review 后拍板「全部补上」。原则仍是只加不改。
+
+**补了四项 + 一项健壮性**（两个 Activity 都覆盖）：
+
+| 能力 | MainActivity | AuxActivity |
+|---|---|---|
+| `onPermissionRequest`（麦克风/摄像头） | 新增 | 新增 |
+| `onJsPrompt`（网页输入框） | 新增 | 新增 |
+| `onGeolocationPermissionsShowPrompt`（定位，直接拒绝） | 新增 | 新增 |
+| `onRenderProcessGone`（渲染进程崩溃恢复） | 新增 | 新增 |
+| `onRequestPermissionsResult`（权限结果转发） | 新增 | 新增 |
+
+**新文件**：`MediaPermissionBridge.kt`（152 行）—— 两个 Activity 共用一套媒体权限逻辑。
+
+**根因**：Manifest 声明了 `RECORD_AUDIO`，但全项目 `requestPermissions` 0 次、
+`onPermissionRequest` 0 次。WebView 请求麦克风时无人应答被静默拒绝，
+所以 dsh 网页的语音输入必然用不了。
+
+**权限顺序**（必须按这个来，否则网页拿到的是没有系统权限的空授权）：
+WebView 请求 → 存 pending → 申请 Android 运行时权限 → 回调里再 grant/deny。
+
+**几个刻意的决定**：
+
+- **不申请 CAMERA 权限**：dsh 不用摄像头，不为它增加隐私声明。代码先查清单有没有
+  声明，没有就优雅拒绝（`declaresCamera()`）。
+- **不申请定位权限**：`onGeolocationPermissionsShowPrompt` 直接 `invoke(origin,false,false)`，
+  避免页面挂起等权限。
+- **`WebHolder.detach()`**：新增，只把 `web` 引用置空 + 重置状态位，**不调 destroy()**
+  —— 对已死的 WebView 调 destroy 本身就是二次崩溃的常见触发点。
+- **`grantResults` 不能写 `.all { granted }`**：同时申请麦克风+摄像头时，用户只给麦克风
+  也会被判整体失败、把麦克风一起 deny。改成按单个权限算 `held`。
+
+**改动的唯一一行既有代码**：`DownloadBridge.toast` 从 `private` 改 `internal`
+（让权限桥复用同一个 Toast，不各写一套）。行为不变。
+
+**验证**：本机无 Java/SDK/gradle，只能靠 CI 编译。已做静态检查：括号全平、
+原有能力逐项清点（`onShowFileChooser`/`onJsConfirm`/`onJsAlert`/
+`onReceivedHttpAuthRequest`/`onReceivedError`/返回键/target=_blank/DownloadBridge 全在）、
+零删除（除 toast 可见性）。
+
+**未验证**：真机权限弹窗、语音输入是否真能用、白屏恢复——只能主人验。

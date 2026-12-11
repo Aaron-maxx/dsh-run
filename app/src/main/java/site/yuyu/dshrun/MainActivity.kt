@@ -9,7 +9,11 @@ import android.view.ViewGroup
 import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.webkit.HttpAuthHandler
+import android.webkit.GeolocationPermissions
+import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -41,6 +45,8 @@ class MainActivity : AppCompatActivity() {
     private var pendingFileCallback: ValueCallback<Array<Uri>>? = null
     /** 本次进程内版本检测是否已做过，防止清缓存重载后再次触发形成循环 */
     private var versionCheckDone = false
+    /** WebView 媒体权限桥（麦克风/摄像头）。2026-12-11 加，此前完全没有。 */
+    private lateinit var mediaPerms: MediaPermissionBridge
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,6 +61,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         web = WebHolder.ensure(this)
+        mediaPerms = MediaPermissionBridge(this)
         wireWeb()
         attachWeb()
         applyInsets()
@@ -137,6 +144,57 @@ class MainActivity : AppCompatActivity() {
                     .setOnCancelListener { result.cancel() }
                     .show()
                 return true
+            }
+
+            /**
+             * 2026-12-11 加：网页弹输入框。此前没实现，页面会卡住等一个永远不来的结果。
+             * 返回值必须是 Boolean（git c063588 修过这个坑）。
+             */
+            override fun onJsPrompt(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                defaultValue: String?,
+                result: JsPromptResult?
+            ): Boolean {
+                result ?: return false
+                val input = android.widget.EditText(this@MainActivity).apply {
+                    setSingleLine()
+                    setText(defaultValue ?: "")
+                    setSelection(text.length)
+                }
+                androidx.appcompat.app.AlertDialog.Builder(this@MainActivity)
+                    .setMessage(message)
+                    .setView(input)
+                    .setPositiveButton("确定") { _, _ -> result.confirm(input.text.toString()) }
+                    .setNegativeButton("取消") { _, _ -> result.cancel() }
+                    .setOnCancelListener { result.cancel() }
+                    .show()
+                return true
+            }
+
+            /**
+             * 2026-12-11 加：网页请求麦克风/摄像头。
+             *
+             * 此前完全没实现 —— Manifest 声明了 RECORD_AUDIO 却从没申请运行时权限，
+             * WebView 的请求无人应答被静默拒绝，所以语音输入必然用不了。
+             */
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                request ?: return
+                mediaPerms.handle(request)
+            }
+
+            /**
+             * 2026-12-11 加：定位请求。
+             *
+             * dsh 不用定位，所以**不申请 ACCESS_FINE_LOCATION**（避免多余隐私声明），
+             * 直接优雅拒绝。必须调用 invoke，否则页面会挂起等权限结果。
+             */
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: GeolocationPermissions.Callback?
+            ) {
+                callback?.invoke(origin, false, false)
             }
         }
 
@@ -222,6 +280,38 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     showOffline()
                 }
+            }
+
+            /**
+             * 2026-12-11 加：WebView 渲染进程崩溃。
+             *
+             * 不处理的话页面就白着，用户必须杀 App 重开。
+             *
+             * 铁律：**绝对不能碰已经死掉的 WebView**。这里只做三件事——
+             * 丢弃单例引用（WebHolder.detach，内部不调 destroy）、
+             * 把它从视图树摘掉、重建一个干净的。返回 true 表示已处理，
+             * 否则系统会直接杀掉整个进程。
+             */
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                // 先摘引用：之后任何代码再拿 WebHolder.web 都会得到 null，而不是死对象
+                WebHolder.detach()
+                runCatching { (view?.parent as? ViewGroup)?.removeView(view) }
+                runCatching { binding.webSlot.removeAllViews() }
+                keepSplash = false
+                DownloadBridge.toast(this@MainActivity, "页面异常，正在恢复…")
+                try {
+                    val fresh = WebHolder.ensure(this@MainActivity)
+                    web = fresh
+                    wireWeb()
+                    attachWeb()
+                    fresh.loadUrl(Prefs.lastUrl(this@MainActivity))
+                } catch (t: Throwable) {
+                    DownloadBridge.toast(this@MainActivity, "恢复失败，请重开应用")
+                }
+                return true
             }
         }
 
@@ -419,6 +509,27 @@ class MainActivity : AppCompatActivity() {
             return
         }
         super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    /** 2026-12-11 加：把系统权限结果转给媒体桥，由它去 grant/deny WebView 的请求。 */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (requestCode == MediaPermissionBridge.REQ_MEDIA) {
+            mediaPerms.onRequestPermissionsResult(requestCode, grantResults)
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
+    override fun onDestroy() {
+        // 不能留一个永远等不到结果的 pending 请求
+        if (::mediaPerms.isInitialized) mediaPerms.release()
+        pendingFileCallback?.onReceiveValue(null)
+        pendingFileCallback = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

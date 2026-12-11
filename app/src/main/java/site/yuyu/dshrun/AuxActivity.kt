@@ -4,7 +4,11 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.os.Bundle
 import android.webkit.HttpAuthHandler
+import android.webkit.GeolocationPermissions
+import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -43,6 +47,8 @@ class AuxActivity : AppCompatActivity() {
 
     private lateinit var web: WebView
     private lateinit var root: android.widget.FrameLayout
+    /** WebView 媒体权限桥（麦克风/摄像头）。2026-12-11 加。 */
+    private lateinit var mediaPerms: MediaPermissionBridge
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,6 +68,7 @@ class AuxActivity : AppCompatActivity() {
         )
         setContentView(root)
         applyInsets()
+        mediaPerms = MediaPermissionBridge(this)
         wireWeb()
 
         // 返回键：能后退就后退，退到底回主界面
@@ -143,6 +150,44 @@ class AuxActivity : AppCompatActivity() {
                     .show()
                 return true
             }
+
+            /** 2026-12-11 加：网页输入框。返回值必须是 Boolean。 */
+            override fun onJsPrompt(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                defaultValue: String?,
+                result: JsPromptResult?
+            ): Boolean {
+                result ?: return false
+                val input = android.widget.EditText(this@AuxActivity).apply {
+                    setSingleLine()
+                    setText(defaultValue ?: "")
+                    setSelection(text.length)
+                }
+                androidx.appcompat.app.AlertDialog.Builder(this@AuxActivity)
+                    .setMessage(message)
+                    .setView(input)
+                    .setPositiveButton("确定") { _, _ -> result.confirm(input.text.toString()) }
+                    .setNegativeButton("取消") { _, _ -> result.cancel() }
+                    .setOnCancelListener { result.cancel() }
+                    .show()
+                return true
+            }
+
+            /** 2026-12-11 加：麦克风/摄像头请求，转给媒体权限桥。 */
+            override fun onPermissionRequest(request: PermissionRequest?) {
+                request ?: return
+                mediaPerms.handle(request)
+            }
+
+            /** 2026-12-11 加：定位直接拒绝（dsh 不用定位，不申请定位权限）。 */
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: GeolocationPermissions.Callback?
+            ) {
+                callback?.invoke(origin, false, false)
+            }
         }
 
         web.webViewClient = object : WebViewClient() {
@@ -172,6 +217,38 @@ class AuxActivity : AppCompatActivity() {
                 error: WebResourceError?
             ) {
                 // 子资源失败不打扰
+            }
+
+            /**
+             * 2026-12-11 加：渲染进程崩溃。
+             *
+             * AuxActivity 的 WebView 是自己持有的、不经过 WebHolder，所以这里直接
+             * 丢弃这个实例并重建，不去碰已经死掉的对象。返回 true 表示已处理。
+             */
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                runCatching { (view?.parent as? android.view.ViewGroup)?.removeView(view) }
+                runCatching { root.removeAllViews() }
+                DownloadBridge.toast(this@AuxActivity, "页面异常，正在恢复…")
+                val last = view?.url
+                try {
+                    val fresh = WebView(this@AuxActivity)
+                    web = fresh
+                    root.addView(
+                        fresh,
+                        android.widget.FrameLayout.LayoutParams(
+                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT,
+                            android.widget.FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                    wireWeb()
+                    fresh.loadUrl(last ?: intent.getStringExtra(EXTRA_URL) ?: "about:blank")
+                } catch (t: Throwable) {
+                    DownloadBridge.toast(this@AuxActivity, "恢复失败，请关闭窗口重开")
+                }
+                return true
             }
         }
     }
@@ -238,7 +315,22 @@ class AuxActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    /** 2026-12-11 加：把系统权限结果转给媒体桥。 */
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (requestCode == MediaPermissionBridge.REQ_MEDIA) {
+            mediaPerms.onRequestPermissionsResult(requestCode, grantResults)
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
     override fun onDestroy() {
+        // 先放掉 pending 权限请求，再销毁 WebView
+        if (::mediaPerms.isInitialized) mediaPerms.release()
         // 独立 WebView 随 Activity 销毁；主界面那个单例不受影响
         runCatching {
             (web.parent as? android.view.ViewGroup)?.removeView(web)

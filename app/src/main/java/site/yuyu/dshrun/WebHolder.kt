@@ -71,4 +71,19 @@ object WebHolder {
     fun markLoaded() { isLoaded = true; firstPaintDone = true }
 
     fun reset() { isLoaded = false; firstPaintDone = false }
+
+    /**
+     * 2026-12-11 加：渲染进程崩溃后丢弃这个 WebView。
+     *
+     * 死掉的 WebView 不能再用——任何调用（loadUrl / destroy / 甚至 getUrl）都会再崩。
+     * 所以这里只把引用置空并重置状态位，**不调用 destroy()**（对已死的实例调 destroy
+     * 本身就是那次崩溃的常见二次触发点）。下次 ensure() 会新建一个干净的。
+     */
+    fun detach() {
+        synchronized(this) {
+            web = null
+            isLoaded = false
+            firstPaintDone = false
+        }
+    }
 }
