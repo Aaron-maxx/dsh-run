@@ -109,3 +109,13 @@ WebView 请求 → 存 pending → 申请 Android 运行时权限 → 回调里�
 零删除（除 toast 可见性）。
 
 **未验证**：真机权限弹窗、语音输入是否真能用、白屏恢复——只能主人验。
+
+## 2026-12-23 移除「问问」入口
+
+服务端「问问」已全面下架，App 侧清理对应入口：
+
+- `ShortcutRouter` 不再注册「问问」快捷方式，只保留 dsh 主页快捷方式；同时按旧 id 禁用升级前可能已固定在桌面的旧快捷方式（App 无法远程删除用户桌面快捷方式，系统桌面会提示已停用）。
+- 删除 `Prefs.askUrl`。
+- `AuxActivity` 实际同时承载 `/search` 与 `/ask`，为保留会话搜索，将其收窄为只服务 `/search` 并改名为 `SearchActivity`；`/ask` 路由与相关注释已全部移除。
+- `MainActivity` 只把 `/search` 交给独立窗口；`AndroidManifest.xml`、`UrlRouter`、发布说明同步清理。
+- 会话搜索、dsh 主页快捷方式及其他功能保持不变。

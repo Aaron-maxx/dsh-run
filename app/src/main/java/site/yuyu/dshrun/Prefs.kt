@@ -27,14 +27,6 @@ object Prefs {
         }
     }
 
-    fun askUrl(ctx: Context): String {
-        val base = startUrl(ctx)
-        val origin = runCatching {
-            java.net.URI(base).let { "${it.scheme}://${it.authority}" }
-        }.getOrDefault("https://deepseek-harness-yuyu.site")
-        return "$origin/ask"
-    }
-
     // ── 服务器版本号 ────────────────────────────────────────
     // 用来判断 dsh/ds-bot 升级后是否需要清 WebView 缓存。
     // 只存版本字符串，不涉及任何凭据。

@@ -200,12 +200,12 @@ class MainActivity : AppCompatActivity() {
 
         web.webViewClient = object : WebViewClient() {
             /**
-             * /search 和 /ask 交给独立的 AuxActivity，主 WebView 原地不动。
+             * /search 交给独立的 SearchActivity，主 WebView 原地不动。
              *
              * nginx 注入的按钮带 target="_blank"，但主 WebView 没开
              * setSupportMultipleWindows + onCreateWindow，WebView 会把它当同窗口导航，
              * 主界面那 1.9 MB 前端就被卸载了，返回时得重新下载解析。
-             * 这里把这两类 URL 吃掉，用 Intent 起独立窗口，主界面完全不参与导航。
+             * 这里把这类 URL 吃掉，用 Intent 起独立窗口，主界面完全不参与导航。
              */
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
@@ -215,11 +215,11 @@ class MainActivity : AppCompatActivity() {
                 if (request?.isForMainFrame != true) return false
                 val target = request.url?.toString()
 
-                // ① /search、/ask → 独立小窗。这一段是原有行为，一字未改。
-                if (AuxActivity.handles(target)) {
+                // ① /search → 独立小窗。这一段是原有行为，一字未改。
+                if (SearchActivity.handles(target)) {
                     startActivity(
-                        Intent(this@MainActivity, AuxActivity::class.java)
-                            .putExtra(AuxActivity.EXTRA_URL, target)
+                        Intent(this@MainActivity, SearchActivity::class.java)
+                            .putExtra(SearchActivity.EXTRA_URL, target)
                     )
                     return true
                 }

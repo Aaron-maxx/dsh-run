@@ -7,16 +7,16 @@ import android.net.Uri
 /**
  * 主框架导航的 URL 路由判定。
  *
- * 2026-12-11 新增。此前只有 `/search` 与 `/ask` 被拦到独立小窗，
+ * 2026-12-11 新增。此前只有 `/search` 被拦到独立小窗，
  * 其余链接一律在 WebView 里原地导航——点一个外部链接（GitHub、新闻站）
  * 就把 dsh 那 1.9 MB 前端卸载掉，按返回要重新下载解析渲染，等好几秒。
  *
  * 现在分三层：
- *   ① `/search`、`/ask` → 独立小窗（保持原行为，由调用方判断）
+ *   ① `/search` → 独立小窗（保持原行为，由调用方判断）
  *   ② 自己的域名       → 原地导航（返回 false）
  *   ③ 其他一律         → 交给系统浏览器 / 系统应用（返回 true）
  *
- * 抽成 object 是为了让 MainActivity 与 AuxActivity 用同一份实现，
+ * 抽成 object 是为了让 MainActivity 与 SearchActivity 用同一份实现，
  * 避免两处复制粘贴后慢慢长歪。
  */
 object UrlRouter {

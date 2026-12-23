@@ -21,27 +21,26 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 /**
- * 「会话搜索」和「问一句」的独立浏览窗口。
+ * 「会话搜索」的独立浏览窗口。
  *
  * 为什么单独开一个 Activity 而不是复用主 WebView：
- * nginx 注入的两个按钮带 target="_blank"，而主 WebView 没开
+ * nginx 注入的搜索按钮带 target="_blank"，而主 WebView 没开
  * setSupportMultipleWindows + onCreateWindow，WebView 会把它当同窗口导航，
  * 主界面那 1.9 MB 前端就被卸载了，返回时必须重新下载解析。
  *
  * 这里自持一个 WebView（**不复用 WebHolder**——那是主界面的进程级单例，
  * 复用会把主界面顶掉），主 WebView 完全不动，返回时原地保留。
  */
-class AuxActivity : AppCompatActivity() {
+class SearchActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_URL = "site.yuyu.dshrun.extra.AUX_URL"
 
-        /** 判断一个 URL 是否该交给 AuxActivity 打开（/search 或 /ask） */
+        /** 判断一个 URL 是否该交给 SearchActivity 打开（/search） */
         fun handles(url: String?): Boolean {
             if (url.isNullOrBlank()) return false
             val path = runCatching { java.net.URI(url).path ?: "" }.getOrDefault("")
-            return path == "/search" || path.startsWith("/search/") ||
-                path == "/ask" || path.startsWith("/ask/")
+            return path == "/search" || path.startsWith("/search/")
         }
     }
 
@@ -114,7 +113,7 @@ class AuxActivity : AppCompatActivity() {
         }
         web.setBackgroundColor(0xFFFFFFFF.toInt())
         web.isVerticalScrollBarEnabled = false
-        // 2026-12-11：独立窗口同样挂下载桥，否则 /search、/ask 里的下载仍是死路。
+        // 2026-12-11：独立窗口同样挂下载桥，否则 /search 里的下载仍是死路。
         // 只追加这一行，上面的 WebSettings 一项未动。
         DownloadBridge.attach(web)
 
@@ -127,7 +126,7 @@ class AuxActivity : AppCompatActivity() {
                 result: JsResult?
             ): Boolean {
                 result ?: return false
-                androidx.appcompat.app.AlertDialog.Builder(this@AuxActivity)
+                androidx.appcompat.app.AlertDialog.Builder(this@SearchActivity)
                     .setMessage(message)
                     .setPositiveButton("确定") { _, _ -> result.confirm() }
                     .setNegativeButton("取消") { _, _ -> result.cancel() }
@@ -143,7 +142,7 @@ class AuxActivity : AppCompatActivity() {
                 result: JsResult?
             ): Boolean {
                 result ?: return false
-                androidx.appcompat.app.AlertDialog.Builder(this@AuxActivity)
+                androidx.appcompat.app.AlertDialog.Builder(this@SearchActivity)
                     .setMessage(message)
                     .setPositiveButton("好") { _, _ -> result.confirm() }
                     .setOnCancelListener { result.cancel() }
@@ -160,12 +159,12 @@ class AuxActivity : AppCompatActivity() {
                 result: JsPromptResult?
             ): Boolean {
                 result ?: return false
-                val input = android.widget.EditText(this@AuxActivity).apply {
+                val input = android.widget.EditText(this@SearchActivity).apply {
                     setSingleLine()
                     setText(defaultValue ?: "")
                     setSelection(text.length)
                 }
-                androidx.appcompat.app.AlertDialog.Builder(this@AuxActivity)
+                androidx.appcompat.app.AlertDialog.Builder(this@SearchActivity)
                     .setMessage(message)
                     .setView(input)
                     .setPositiveButton("确定") { _, _ -> result.confirm(input.text.toString()) }
@@ -194,11 +193,11 @@ class AuxActivity : AppCompatActivity() {
             /**
              * 独立窗口里的外部链接也交给系统浏览器。
              *
-             * 2026-12-11 加：此前 AuxActivity 完全没有重写这个方法，
-             * 所以在 /search 或 /ask 窗口里点外部链接会原地覆盖掉搜索页，
+             * 2026-12-11 加：此前 SearchActivity 完全没有重写这个方法，
+             * 所以在 /search 窗口里点外部链接会原地覆盖掉搜索页，
              * 返回时又得重新加载。
              *
-             * 这里不再判 /search 与 /ask：已经在独立窗口里了，再开一个没有意义。
+             * 这里不再判 /search：已经在独立窗口里了，再开一个没有意义。
              */
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
@@ -207,14 +206,14 @@ class AuxActivity : AppCompatActivity() {
                 if (request?.isForMainFrame != true) return false
                 val target = request.url?.toString()
                 if (UrlRouter.isOwnUrl(target)) return false
-                return UrlRouter.openExternal(this@AuxActivity, target)
+                return UrlRouter.openExternal(this@SearchActivity, target)
             }
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {}
 
             override fun onPageFinished(view: WebView?, url: String?) {}
 
-            /** /search 和 /ask 站点的 basic auth：复用主界面存好的凭据，没有就问 */
+            /** /search 站点的 basic auth：复用主界面存好的凭据，没有就问 */
             override fun onReceivedHttpAuthRequest(
                 view: WebView?,
                 handler: HttpAuthHandler?,
@@ -222,7 +221,7 @@ class AuxActivity : AppCompatActivity() {
                 realm: String?
             ) {
                 handler ?: return
-                val saved = Prefs.credentials(this@AuxActivity)
+                val saved = Prefs.credentials(this@SearchActivity)
                 if (saved != null) {
                     handler.proceed(saved.first, saved.second)
                 } else {
@@ -241,7 +240,7 @@ class AuxActivity : AppCompatActivity() {
             /**
              * 2026-12-11 加：渲染进程崩溃。
              *
-             * AuxActivity 的 WebView 是自己持有的、不经过 WebHolder，所以这里直接
+             * SearchActivity 的 WebView 是自己持有的、不经过 WebHolder，所以这里直接
              * 丢弃这个实例并重建，不去碰已经死掉的对象。返回 true 表示已处理。
              */
             override fun onRenderProcessGone(
@@ -250,10 +249,10 @@ class AuxActivity : AppCompatActivity() {
             ): Boolean {
                 runCatching { (view?.parent as? android.view.ViewGroup)?.removeView(view) }
                 runCatching { root.removeAllViews() }
-                DownloadBridge.toast(this@AuxActivity, "页面异常，正在恢复…")
+                DownloadBridge.toast(this@SearchActivity, "页面异常，正在恢复…")
                 val last = view?.url
                 try {
-                    val fresh = WebView(this@AuxActivity)
+                    val fresh = WebView(this@SearchActivity)
                     web = fresh
                     root.addView(
                         fresh,
@@ -265,7 +264,7 @@ class AuxActivity : AppCompatActivity() {
                     wireWeb()
                     fresh.loadUrl(last ?: intent.getStringExtra(EXTRA_URL) ?: "about:blank")
                 } catch (t: Throwable) {
-                    DownloadBridge.toast(this@AuxActivity, "恢复失败，请关闭窗口重开")
+                    DownloadBridge.toast(this@SearchActivity, "恢复失败，请关闭窗口重开")
                 }
                 return true
             }
@@ -280,7 +279,7 @@ class AuxActivity : AppCompatActivity() {
         }
         val user = android.widget.EditText(this).apply {
             hint = "用户名"; setSingleLine()
-            setText(Prefs.credentials(this@AuxActivity)?.first ?: "")
+            setText(Prefs.credentials(this@SearchActivity)?.first ?: "")
         }
         val pass = android.widget.EditText(this).apply {
             hint = "密码"; setSingleLine()
